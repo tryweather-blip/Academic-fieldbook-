@@ -1,4 +1,4 @@
-# Academic Fieldbook v0.2 — test prototype
+# Academic Fieldbook v0.3 — test prototype
 
 A dependency-free offline-first academic reference PWA, seeded with Old Testament Survey / Units 1–12. No CLI material, accounts, AI, or remote search are included. Uses a passage search and local database approach adapted from the MIT-licensed Offline PWA Notes project (https://github.com/Mani9006/offline-pwa-notes). See LICENSE-UPSTREAM.txt. This is not a compiled fork of the upstream React application.
 
@@ -8,7 +8,7 @@ In GitHub Settings > Pages, choose Deploy from a branch, main, / (root), then Sa
 
 ## First unit
 
-Select Old Testament Survey > Unit 1, then + Resource. Enter the original title, resource type and source URL, and paste original text or choose a TXT/Markdown file. Save. Repeat for distinct readings and transcripts, only where permitted. Search by one or more keywords, quoted phrase, uppercase OR or excluded words prefixed with a minus sign. Default matching requires all terms within a passage. Reference mode hides study summaries and editing controls. Confirm institutional rules before assessment use.
+Select Old Testament Survey > Unit 1, then + Resource. Enter the original title, resource type and source URL, and paste original text or choose a TXT/Markdown file. Save. Repeat for distinct readings and transcripts, only where permitted. Search by one or more keywords, quoted phrase, uppercase OR or excluded words prefixed with a minus sign. Search uses case-insensitive whole-word boundaries for keywords and quoted phrases, including excluded terms and highlighting. For example, not matches Not but not another, cannot, or nothing. Default matching requires all terms within a passage. Reference mode hides study summaries and editing controls. Confirm institutional rules before assessment use.
 
 ## Import Unit Package
 
