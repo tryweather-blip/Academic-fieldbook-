@@ -2,12 +2,74 @@ name: Fieldbook acceptance
 on:
   push:
     branches: [v0.4-biblical-language]
-    paths: [.github/workflows/acceptance.yml]
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
+concurrency:
+  group: fieldbook-v04-acceptance
+  cancel-in-progress: true
 jobs:
-  checkpoint:
+  browser:
+    if: github.ref == 'refs/heads/v0.4-biblical-language'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - run: echo "Integrity and acceptance changes being staged; no production deployment."
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Derive SHA-256 table from pinned release, verify all imported data
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select((.tag_name | ascii_downcase) == "v0.4-rc1" and .prerelease == true and .draft == false) | .tag_name')
+          test -n "$tag"
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern Academic_Fieldbook_v0.4_Release_Candidate.zip --output "$RUNNER_TEMP/fieldbook.zip"
+          echo "7f3f3782ae0d3d458534470cac0a37f8048240ce763fd78108ea12ae69060b49  $RUNNER_TEMP/fieldbook.zip" | sha256sum --check
+          python - <<'PY'
+          import hashlib, json, os, pathlib, zipfile
+          with zipfile.ZipFile(pathlib.Path(os.environ['RUNNER_TEMP'])/'fieldbook.zip') as z:
+              manifest=json.loads(z.read('bible-data/assets.json'))
+              paths=['bible-data/assets.json',*manifest['files']]
+              assert len(paths)==len(set(paths))==415
+              table={}
+              for p in sorted(paths):
+                  original=z.read(p)
+                  assert pathlib.Path(p).read_bytes()==original, p
+                  table[p.removeprefix('bible-data/')]={'bytes':len(original),'sha256':hashlib.sha256(original).hexdigest()}
+              assert {str(p) for p in pathlib.Path('bible-data').rglob('*.json')}==set(paths)
+              text='// SHA-256 digests derived from the pinned, verified v0.4 release archive.\nexport const REFERENCE_HASHES=Object.freeze('+json.dumps(table,sort_keys=True,separators=(',',':'))+');\n'
+              target=pathlib.Path('reference-integrity.js')
+              if target.exists():
+                  assert target.read_text()==text, 'Integrity table differs from pinned release data'
+              else:
+                  target.write_text(text)
+              print('415 exact reference assets match the pinned release.')
+          PY
+      - name: Core and simulated reference tests
+        run: node tests/core.mjs
+      - name: Install browser test dependencies
+        run: |
+          google-chrome --version
+          python -m venv /tmp/pw
+          /tmp/pw/bin/pip install playwright
+      - name: Actual Chrome acceptance and offline repair
+        run: |
+          export CHROMIUM_EXECUTABLE=$(which google-chrome)
+          /tmp/pw/bin/python tests/browser_acceptance.py
+      - name: Actual v0.3 to v0.4 upgrade
+        run: |
+          export CHROMIUM_EXECUTABLE=$(which google-chrome)
+          /tmp/pw/bin/python tests/upgrade.py
+      - name: Save verified hash table on development branch
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/v0.4-biblical-language
+          git add -- reference-integrity.js
+          if ! git diff --cached --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "Save verified SHA-256 table after passing core and Chrome acceptance tests"
+            git push origin HEAD:refs/heads/v0.4-biblical-language
+          fi
+          echo "Tested development commit: $(git rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
