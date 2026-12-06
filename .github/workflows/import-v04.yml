@@ -1,0 +1,72 @@
+name: Import verified v0.4 release candidate
+on:
+  push:
+    branches: [v0.4-biblical-language]
+    paths: [.github/workflows/import-v04.yml]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: fieldbook-v04-import
+  cancel-in-progress: false
+jobs:
+  import:
+    if: github.ref == 'refs/heads/v0.4-biblical-language'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - name: Download pinned release asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select((.tag_name | ascii_downcase) == "v0.4-rc1" and .prerelease == true and .draft == false) | .tag_name')
+          test "$(printf '%s' "$tag" | wc -l)" -eq 0
+          test -n "$tag"
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern Academic_Fieldbook_v0.4_Release_Candidate.zip --output "$RUNNER_TEMP/fieldbook.zip"
+          echo "7f3f3782ae0d3d458534470cac0a37f8048240ce763fd78108ea12ae69060b49  $RUNNER_TEMP/fieldbook.zip" | sha256sum --check
+      - name: Validate and extract release
+        run: |
+          python - <<'PY'
+          import os, pathlib, stat, zipfile, json
+          root = pathlib.Path.cwd()
+          allowed = {'.nojekyll','BIBLE-DATA-PROVENANCE.md','LICENSE-UPSTREAM.txt','README.md','academic-bible.css','academic-bible.js','app.js','bible-data','bible-data.js','icon-192.png','icon-512.png','index.html','licenses','manifest.webmanifest','requirements-data.txt','research','scripts','scripture-match.js','search.js','sources.html','sources.lock.json','style.css','sw.js','tests','unit-library.js'}
+          with zipfile.ZipFile(pathlib.Path(os.environ['RUNNER_TEMP'])/'fieldbook.zip') as z:
+              assert z.testzip() is None
+              files = [i for i in z.infolist() if not i.is_dir()]
+              assert len(files) == 473 and len({i.filename for i in files}) == 473
+              for i in z.infolist():
+                  p = pathlib.PurePosixPath(i.filename)
+                  assert p.parts and p.parts[0] in allowed and not p.is_absolute() and '..' not in p.parts
+                  assert '\\' not in i.filename and not stat.S_ISLNK(i.external_attr >> 16)
+              manifest = json.loads(z.read('bible-data/assets.json'))
+              expected = set(manifest['files'])
+              actual = {i.filename for i in files if i.filename.startswith('bible-data/')}
+              assert len(expected) == 414 and actual == expected | {'bible-data/assets.json'}
+              assert sum(z.getinfo(p).file_size for p in expected) == manifest['bytes'] == 84868924
+              for p in expected:
+                  json.loads(z.read(p))
+              z.extractall(root)
+              for i in files:
+                  assert (root/i.filename).read_bytes() == z.read(i)
+              print('Verified all 473 archive files, including all 415 biblical reference files.')
+          PY
+      - name: Run core tests
+        run: node tests/core.mjs
+      - name: Commit verified candidate to development branch only
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/v0.4-biblical-language
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- .nojekyll BIBLE-DATA-PROVENANCE.md LICENSE-UPSTREAM.txt README.md academic-bible.css academic-bible.js app.js bible-data bible-data.js icon-192.png icon-512.png index.html licenses manifest.webmanifest requirements-data.txt research scripts scripture-match.js search.js sources.html sources.lock.json style.css sw.js tests unit-library.js
+          git diff --cached --stat | tail -n 8
+          if ! git diff --cached --quiet; then
+            git commit -m "Import SHA-256 verified Academic Fieldbook v0.4 release candidate"
+            git push origin HEAD:refs/heads/v0.4-biblical-language
+          fi
+          echo "Verified development commit: $(git rev-parse HEAD)"
