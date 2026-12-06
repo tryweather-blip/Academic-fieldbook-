@@ -1,0 +1,24 @@
+name: Fieldbook acceptance
+on:
+  push:
+    branches: [v0.4-biblical-language]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: google-chrome --version
+      - if: hashFiles('tests/core.mjs') != ''
+        run: |
+          node tests/core.mjs
+          python -m venv /tmp/pw
+          /tmp/pw/bin/pip install playwright
+          export CHROMIUM_EXECUTABLE=$(which google-chrome)
+          /tmp/pw/bin/python tests/browser_acceptance.py
+          /tmp/pw/bin/python tests/upgrade.py
