@@ -62,8 +62,7 @@ function search(resources,query,mode='all',limit=200){
  const score=matched.length*10+matched.reduce((sum,n)=>sum+Math.min(5,n),0);
  total++;hits.push({id:doc.id,start:p.start,end:p.end,text:p.text,score});
  }}
- hits.sort((a,b)=>b.score-a.score||a.start-b.start);
- return {hits:hits.slice(0,limit),total,terms:positives};
+ hits.sort((a,b)=>b.score-a.score||a.start-b.start);return {hits:hits.slice(0,limit),total,terms:positives};
 }
 return {parseSearchQuery,passages,search,wholeWordPattern};
 })();
