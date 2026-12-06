@@ -1,11 +1,37 @@
+import {REFERENCE_HASHES} from './reference-integrity.js';
 // Reference data is bundled, immutable, and separate from personal ministry data.
 export const DATA_VERSION='2026-10-29.2';
 export const REFERENCE_CACHE='fieldbook-reference-'+DATA_VERSION;
-const pending=new Map();let catalog,referenceDB,cacheOnly=false;
+const pending=new Map();let catalog,referenceDB;
 function db(){return referenceDB||=new Promise((resolve,reject)=>{const r=indexedDB.open('fieldbook-reference-v1',1);r.onupgradeneeded=()=>r.result.createObjectStore('files');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})}
 async function stored(path){const database=await db();return new Promise((resolve,reject)=>{const r=database.transaction('files').objectStore('files').get(DATA_VERSION+'/'+path);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})}
 async function put(path,blob){const database=await db();return new Promise((resolve,reject)=>{const tx=database.transaction('files','readwrite');tx.objectStore('files').put(blob,DATA_VERSION+'/'+path);tx.oncomplete=()=>resolve();tx.onerror=()=>reject(tx.error)})}
-async function obtain(path){let blob=await stored(path);if(!blob){if(cacheOnly)throw Error('Offline reference file missing: '+path);const r=await fetch(new URL('./bible-data/'+path,import.meta.url));if(!r.ok)throw Error('Reference file unavailable: '+path);blob=await r.blob();await JSON.parse(await blob.text());await put(path,blob)}return JSON.parse(await blob.text())}
+const paths=Object.keys(REFERENCE_HASHES);
+let referenceOperation=false;
+async function matches(path,blob){
+ const expected=REFERENCE_HASHES[path];
+ if(!expected||!(blob instanceof Blob)||blob.size!==expected.bytes)return false;
+ const digest=await globalThis.crypto.subtle.digest('SHA-256',await blob.arrayBuffer());
+ return Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('')===expected.sha256;
+}
+async function invalidate(){await put('offline-ready',null)}
+async function markReady(){await put('offline-ready',new Blob([JSON.stringify({version:DATA_VERSION,integrity:'sha256-v1',files:paths.length})]))}
+async function download(path){
+ if(!Object.hasOwn(REFERENCE_HASHES,path))throw Error('Unknown reference file: '+path);
+ const r=await fetch(new URL('./bible-data/'+path,import.meta.url),{cache:'no-store'});
+ if(!r.ok)throw Error('Download failed: '+path);
+ const blob=await r.blob();
+ if(!(await matches(path,blob)))throw Error('Downloaded reference failed SHA-256 verification: '+path);
+ JSON.parse(await blob.text());await put(path,blob);return blob;
+}
+async function obtain(path){
+ let blob=await stored(path);
+ if(!(await matches(path,blob))){
+  await invalidate();
+  blob=await download(path);
+ }
+ return JSON.parse(await blob.text());
+}
 export async function data(path){if(!pending.has(path)){pending.set(path,obtain(path).catch(e=>{pending.delete(path);throw e}));const bookKeys=[...pending.keys()].filter(p=>p.startsWith('books/'));while(bookKeys.length>3)pending.delete(bookKeys.shift());const lexKeys=[...pending.keys()].filter(p=>p.startsWith('lex/'));while(lexKeys.length>24)pending.delete(lexKeys.shift())}return pending.get(path)}
 export async function getCatalog(){catalog||=await data('catalog.json');return catalog}
 export function validateRef(r){if(!catalog)throw Error('Bible catalog is still loading');const b=catalog.books[Number(r.book)];const c=Number(r.chapter),v=Number(r.verse),ec=Number(r.endChapter||c),ev=Number(r.endVerse||v);if(!b||![c,v,ec,ev].every(Number.isInteger)||c<1||ec<c||ec>b.verses.length||v<1||v>b.verses[c-1]||ev<1||ev>b.verses[ec-1]||(ec===c&&ev<v))throw Error('Choose a valid Bible chapter and verse range');return{book:b.id,chapter:c,verse:v,endChapter:ec,endVerse:ev}}
@@ -15,6 +41,43 @@ export async function passage(r){r=validateRef(r);const chapters=await data(`boo
 export function lexicalBucket(id){if(!/^[GH][1-9]\d*$/.test(id))throw Error('Enter a Strong’s number such as G4151 or H7307');return id[0]+Math.floor(Number(id.slice(1))/100)}
 export async function lexical(id){if(id.startsWith('BDB:'))return(await data('bdb.json'))[id.slice(4)];return(await data('lex/'+lexicalBucket(id)+'.json'))[id]}
 export async function concordance(id){if(!/^[GH][1-9]\d*$/.test(id))return[];try{return(await data('concordance/'+lexicalBucket(id)+'.json'))[id]||[]}catch{return[]}}
-export async function offlineState(){try{const marker=await stored('offline-ready');return{ready:!!marker,message:marker?'Complete Bible and lexical assets saved offline.':'Complete offline preparation has not finished.'}}catch(e){return{ready:false,message:'Reference storage unavailable: '+e.message}}}
-export async function prepareOffline(progress){const assets=await data('assets.json');let done=0,next=0;const urls=['assets.json',...assets.files.map(p=>p.replace('bible-data/',''))];await Promise.all(Array.from({length:4},async()=>{while(next<urls.length){const path=urls[next++];if(!(await stored(path))){const r=await fetch(new URL('./bible-data/'+path,import.meta.url));if(!r.ok)throw Error('Download failed: '+path);const blob=await r.blob();JSON.parse(await blob.text());await put(path,blob)}progress?.(++done,urls.length,assets.bytes)}}));await put('offline-ready',new Blob([JSON.stringify({version:DATA_VERSION,files:urls.length})]));return assets}
-export async function verifyOffline(){cacheOnly=true;pending.clear();try{const book=await data('books/42.json'),gen=await data('books/0.json'),g=await lexical('G4151'),root=await lexical('G4154'),hebrew=await lexical('H7307'),hbdb=await data('bdb.json'),occ=await concordance('G4151');if(!book[4]?.[1]||!gen[0]?.[1]||!g?.roots.includes('G4154')||!root||!hebrew||!hbdb['t.bk.ab']||!occ.length)throw Error('Reference integrity check failed');return 'Passed: John 5:2–6, John 3:8, Genesis 1:2, Greek and Hebrew entries, roots, BDB outline and concordance loaded from local storage with reference-network access disabled.'}finally{cacheOnly=false}}
+export async function offlineState(){
+ try{
+  const marker=await stored('offline-ready');
+  const m=marker?JSON.parse(await marker.text()):null;
+  const ready=m?.version===DATA_VERSION&&m?.integrity==='sha256-v1'&&m?.files===paths.length;
+  return {ready,message:ready?'Complete Bible and lexical assets saved offline. Last full SHA-256 verification passed.':'Complete offline preparation or verification has not finished.'};
+ }catch(e){return {ready:false,message:'Reference storage unavailable: '+e.message}}
+}
+// The integrity table is a static, precached module derived from the verified release archive.
+// Both preparation and verification check the manifest itself and every reference asset.
+async function scan(repair,progress){
+ if(referenceOperation)throw Error('Another reference operation is running');
+ referenceOperation=true;let next=0,done=0,repaired=0;const bad=[];
+ try{
+  await invalidate();pending.clear();catalog=undefined;
+  const workers=Array.from({length:4},async()=>{
+   while(next<paths.length){
+    const path=paths[next++];
+    if(!(await matches(path,await stored(path)))){
+     if(repair){await download(path);repaired++}
+     else bad.push(path);
+    }
+    progress?.(++done,paths.length,Object.values(REFERENCE_HASHES).reduce((n,x)=>n+x.bytes,0));
+   }
+  });
+  const results=await Promise.allSettled(workers),failure=results.find(r=>r.status==='rejected');
+  if(failure)throw failure.reason;
+  if(bad.length)throw Error('Offline verification failed: '+bad.length+' missing or damaged file(s). '+bad.slice(0,5).join(', ')+'. Reconnect and select Prepare complete Bible for offline to repair only those files.');
+  await markReady();return {checked:done,repaired};
+ }finally{referenceOperation=false}
+}
+export async function prepareOffline(progress){
+ const result=await scan(true,progress);
+ const assets=await data('assets.json');
+ return {...assets,...result};
+}
+export async function verifyOffline(progress){
+ const result=await scan(false,progress);
+ return 'Passed: all '+result.checked+' reference files verified by SHA-256 directly from local storage; no reference-network requests.';
+}
