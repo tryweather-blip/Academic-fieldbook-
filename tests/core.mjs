@@ -19,6 +19,16 @@ const n=pkg('Old Testament Survey','Unit 4','Numbers 12 (KJV)',samples[0][3]);le
 const store=new Map();let offline=false,fetches=0;globalThis.indexedDB={open(){let req={};queueMicrotask(()=>{req.result={transaction(){const tx={objectStore(){return{get(k){const r={};queueMicrotask(()=>{r.result=store.get(k);r.onsuccess?.()});return r},put(v,k){store.set(k,v);queueMicrotask(()=>tx.oncomplete?.())}}}};return tx},createObjectStore(){}};req.onsuccess?.()});return req}};
 globalThis.fetch=async input=>{if(offline)throw Error('NETWORK DISABLED');fetches++;const url=new URL(input);return new Response(await fs.readFile(fileURLToPath(url)),{headers:{'Content-Type':'application/json'}})};
 const D=await import('../bible-data.js');await D.getCatalog();let progress=0;await D.prepareOffline(n=>progress=n);assert.equal(progress,415);assert((await D.offlineState()).ready);const before=fetches;offline=true;assert.match(await D.verifyOffline(),/^Passed:/);assert.equal(fetches,before);assert.equal((await D.lexical('H3571')).definition,'a Cushite woman');assert((await D.concordance('H3519')).length);console.log('PASS: one-time preparation of all 415 data files; local-only reference verification and Hebrew lookup (simulated storage/network)');
+// Valid JSON with a changed hash must fail, as must a missing file.
+const damagedKey=D.DATA_VERSION+'/books/65.json',missingKey=D.DATA_VERSION+'/lex/H35.json';
+store.set(damagedKey,new Blob(['[]']));store.delete(missingKey);
+await assert.rejects(D.verifyOffline(),/2 missing or damaged file/);
+assert.equal(fetches,before);assert.equal((await D.offlineState()).ready,false);
+offline=false;const repairBefore=fetches;const repaired=await D.prepareOffline();
+assert.equal(repaired.repaired,2);assert.equal(fetches-repairBefore,2);
+offline=true;assert.match(await D.verifyOffline(),/all 415 reference files/);
+assert.equal((await D.offlineState()).ready,true);
+console.log('PASS: full SHA-256 scan detects valid-JSON corruption and missing file; downloads only two affected files; re-verifies without network');
 // DOM-independent reader integration test using a small DOM contract. A real browser is still required for visual and installed-PWA acceptance.
 class Node {
  constructor(tag='',text=''){this.tag=tag;this._text=text;this.children=[];this.listeners={};this.attrs={};this.dataset={};this.className='';this.open=false;this.isConnected=true;this.scrollTop=0;}
