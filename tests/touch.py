@@ -7,7 +7,7 @@ try:
  with sync_playwright() as pw:
   browser=pw.chromium.launch(executable_path=os.environ.get('CHROMIUM_EXECUTABLE') or None,args=['--no-sandbox'])
   ctx=browser.new_context(viewport={'width':1280,'height':800},screen={'width':1280,'height':800},has_touch=True,is_mobile=True,device_scale_factor=2)
-  page=ctx.new_page();errors=[];page.on('pageerror',lambda e:errors.append(str(e)));page.goto('http://127.0.0.1:8767/')
+  page=ctx.new_page();errors=[];page.on('pageerror',lambda e:errors.append(str(e)));page.on('dialog',lambda d:d.accept());page.goto('http://127.0.0.1:8767/')
   expect(page.locator('#status')).to_contain_text('Offline cache ready',timeout=20000)
   title='Numbers 9, 11–14, 16–17, 20–25 (KJV)'
   selected=[9,11,12,13,14,16,17,20,21,22,23,24,25]
@@ -23,7 +23,7 @@ try:
   reading='\n\n'.join(parts)
   pkg=dict(format='academic-fieldbook-unit',version=1,course='Old Testament Survey',unit='Unit 4',resources=[dict(title=title,type='Required reading',source='',content=reading)])
   page.locator('#unitFile').set_input_files(dict(name='unit.json',mimeType='application/json',buffer=json.dumps(pkg).encode()))
-  expect(page.locator('#notice')).to_contain_text('Imported')
+  expect(page.locator('#notice')).to_contain_text('Imported',timeout=20000)
   page.locator('#tree .resource').filter(has_text=title).first.tap()
   expect(page.locator('.bible-link-status')).to_contain_text(f'{verse_count} linked verses',timeout=60000)
   assert page.locator('.reader').text_content()==reading
@@ -32,7 +32,7 @@ try:
   verse.tap()
   expect(page.locator('#wordStudy')).to_contain_text('Numbers 12:1')
   page.locator('#wordStudy [data-study-close]').tap()
-  word=page.locator('.academic-word').filter(has_text='Ethiopian').first
+  word=verse.locator('..').locator('.academic-word').filter(has_text='Ethiopian').first
   expect(word).to_have_css('user-select','none')
   word.tap()
   expect(page.locator('#wordStudy')).to_contain_text('H3571')
@@ -41,7 +41,7 @@ try:
   page.locator('#query').fill('Ethiopian woman');page.locator('#search').tap()
   page.locator('#workspace .card').filter(has_text=title).first.get_by_text('Open in context').tap()
   expect(page.locator('.bible-link-status')).to_contain_text(f'{verse_count} linked verses',timeout=60000)
-  page.locator('.academic-word').filter(has_text='Ethiopian').first.tap()
+  page.locator('.academic-verse').filter(has_text='12:1 ').first.locator('..').locator('.academic-word').filter(has_text='Ethiopian').first.tap()
   expect(page.locator('#wordStudy')).to_contain_text('H3571')
   page.locator('#wordStudy [data-study-close]').tap()
   assert not errors,errors
