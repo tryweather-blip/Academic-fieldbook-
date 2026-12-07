@@ -11,7 +11,7 @@ function showPassage(ctx,push=false){if(!enabled())return;const d=begin(ctx,push
 function phrase(ctx){if(!enabled())return;const ids=ctx.token[1];if(ids.length===1){history=[];showEntry(ids[0],ctx,false);return}const d=begin(ctx,false);d.innerHTML=`<div class="study-top"><h2>Phrase association</h2><button data-study-close>Close</button></div><p>“${esc(ctx.token[0])}” is associated with ${ids.length} identifiers in the source. Choose an entry:</p><div class="row">${ids.map(id=>`<button data-lex-id="${esc(id)}">${esc(id)}</button>`).join('')}</div>`;d.scrollTop=0}
 function ctxFor(book,chapter,record,token=null){return{book,chapter,verse:record.v,record,token,original:record.o||[]}}
 function appendMarked(node,text,from,to,ranges){let at=from;for(const [a,b] of ranges){if(b<=from||a>=to)continue;const lo=Math.max(a,from),hi=Math.min(b,to);if(lo>at)node.append(document.createTextNode(text.slice(at,lo)));const mark=document.createElement('mark');mark.textContent=text.slice(lo,hi);node.append(mark);at=hi}if(at<to)node.append(document.createTextNode(text.slice(at,to)))}
-function inlineButton(cls,fn,label){const b=document.createElement('button');b.type='button';b.className=cls;b.setAttribute('aria-label',label);b.onclick=fn;return b}
+function inlineButton(cls,fn,label){const b=document.createElement('span');b.className=cls;b.setAttribute('role','button');b.setAttribute('tabindex','0');b.setAttribute('aria-label',label);b.onclick=e=>{e?.preventDefault();fn()};b.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();fn()}};b.oncontextmenu=e=>e.preventDefault();return b}
 function renderVerse(span,parts,record,book,chapter,groups,terms){
  const text=span.textContent,prefix=parts.prefix.length,re=window.AcademicSearch.wholeWordPattern(terms,true),ranges=re?[...text.matchAll(re)].map(m=>[m.index,m.index+m[0].length]):[];
  const f=document.createDocumentFragment(),p=inlineButton('academic-verse',()=>showPassage(ctxFor(book,chapter,record)),`Study verse ${chapter}:${record.v}`);
@@ -20,18 +20,20 @@ function renderVerse(span,parts,record,book,chapter,groups,terms){
  appendMarked(f,text,pos,text.length,ranges);span.replaceChildren(f);
 }
 async function enhance(body,r,terms=[]){
- if(!enabled()||!eligible(r))return;const catalog=await ready();if(!enabled()||!body.isConnected)return;
- // The v0.3 reader already creates a span for each paragraph and separator.
- // Only exact book/chapter headings establish context. A verse mismatch never receives tags.
- let chapter=null,books=new Map();for(const span of Array.from(body.children)){
+ if(!enabled()||!eligible(r))return;
+ const status=document.createElement('p');status.className='bible-link-status meta';status.setAttribute('role','status');status.textContent='Preparing Scripture word links…';if(body.parentNode)body.parentNode.insertBefore(status,body);
+ const catalog=await ready();if(!enabled()||!body.isConnected)return;
+ let chapter=null,books=new Map(),matched=0,unmatched=0;
+ for(const span of Array.from(body.children)){
   if(!enabled()||!body.isConnected)return;const text=span.textContent;if(!text.trim())continue;
   const h=chapterHeading(text,catalog);if(h){chapter=h;continue}if(!chapter)continue;
   const parts=verseParts(text,chapter.chapter);if(!parts){chapter=null;continue}
   if(!books.has(chapter.book))books.set(chapter.book,await D.data(`books/${chapter.book}.json`));
   if(!enabled()||!body.isConnected)return;
-  const record=books.get(chapter.book)[chapter.chapter-1]?.find(v=>v.v===parts.verse);if(!record)continue;
-  const groups=alignVerse(parts.body,record.t);if(groups)renderVerse(span,parts,record,chapter.book,chapter.chapter,groups,terms);
+  const record=books.get(chapter.book)[chapter.chapter-1]?.find(v=>v.v===parts.verse);if(!record){unmatched++;continue}
+  const groups=alignVerse(parts.body,record.t);if(groups){renderVerse(span,parts,record,chapter.book,chapter.chapter,groups,terms);matched++}else unmatched++;
  }
+ status.textContent=matched?`Scripture study ready · ${matched} linked verses${unmatched?' · '+unmatched+' unmatched verses left as text':''}. Tap an underlined word or verse number.`:'No Scripture study links activated in this reading. Check the KJV heading and verse formatting.';
 }
 function rememberStudy(){const d=$('#wordStudy');history.push({html:d.innerHTML,scroll:d.scrollTop,context});if(history.length>40)history.shift()}
 async function showEntry(id,ctx=context,push=true){const d=$('#wordStudy');if(d.open&&push)rememberStudy();else if(!d.open)history=[];context=ctx;const token=++studyRequest;if(!d.open)d.showModal();d.innerHTML='<p>Opening lexical entry…</p>';d.scrollTop=0;try{const e=await D.lexical(id);if(token!==studyRequest)return;if(!e)throw Error('No entry in this bundled lexicon for '+id);const morphs=ctx?.original?.filter(o=>o.s.includes(id))||[];const relatedForms=ctx?.original?.filter(o=>!o.s.includes(id)&&o.s.some(s=>(e.roots||[]).includes(s)))||[];let bdb='';if(e.bdb?.length){const records=await D.data('bdb.json');bdb=[...new Set(e.bdb)].map(k=>records[k]).filter(Boolean).map(x=>`<section><h3>BDB usage outline</h3><p class="hint">Open Scriptures BDB · ${esc(x.id)} · source status: ${esc(x.status)}. Some entries are outlines rather than full articles.</p><div class="lex-body">${x.body}</div></section>`).join('')}
