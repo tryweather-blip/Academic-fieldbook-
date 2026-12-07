@@ -57,6 +57,10 @@ jobs:
         run: |
           export CHROMIUM_EXECUTABLE=$(which google-chrome)
           /tmp/pw/bin/python tests/browser_acceptance.py
+      - name: Tablet touch and complete multi-chapter reading
+        run: |
+          export CHROMIUM_EXECUTABLE=$(which google-chrome)
+          /tmp/pw/bin/python tests/touch.py
       - name: Actual v0.3 to v0.4 upgrade
         run: |
           export CHROMIUM_EXECUTABLE=$(which google-chrome)
