@@ -7,6 +7,8 @@ function db(){return referenceDB||=new Promise((resolve,reject)=>{const r=indexe
 async function stored(path){const database=await db();return new Promise((resolve,reject)=>{const r=database.transaction('files').objectStore('files').get(DATA_VERSION+'/'+path);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})}
 async function put(path,blob){const database=await db();return new Promise((resolve,reject)=>{const tx=database.transaction('files','readwrite');tx.objectStore('files').put(blob,DATA_VERSION+'/'+path);tx.oncomplete=()=>resolve();tx.onerror=()=>reject(tx.error)})}
 const paths=Object.keys(REFERENCE_HASHES);
+const totalBytes=Object.values(REFERENCE_HASHES).reduce((n,x)=>n+x.bytes,0);
+if(paths.length!==415)throw Error('Incomplete biblical reference integrity table');
 let referenceOperation=false;
 async function matches(path,blob){
  const expected=REFERENCE_HASHES[path];
@@ -63,12 +65,13 @@ async function scan(repair,progress){
      if(repair){await download(path);repaired++}
      else bad.push(path);
     }
-    progress?.(++done,paths.length,Object.values(REFERENCE_HASHES).reduce((n,x)=>n+x.bytes,0));
+    done++;progress?.(done,paths.length,totalBytes);
    }
   });
   const results=await Promise.allSettled(workers),failure=results.find(r=>r.status==='rejected');
   if(failure)throw failure.reason;
   if(bad.length)throw Error('Offline verification failed: '+bad.length+' missing or damaged file(s). '+bad.slice(0,5).join(', ')+'. Reconnect and select Prepare complete Bible for offline to repair only those files.');
+  if(done!==paths.length)throw Error('Incomplete reference verification: '+done+' / '+paths.length);
   await markReady();return {checked:done,repaired};
  }finally{referenceOperation=false}
 }
