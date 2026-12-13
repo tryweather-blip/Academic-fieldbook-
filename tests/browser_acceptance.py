@@ -6,7 +6,8 @@ try:
  with sync_playwright() as pw:
   browser=pw.chromium.launch(executable_path=os.environ.get('CHROMIUM_EXECUTABLE') or None,args=['--no-sandbox'])
   ctx=browser.new_context(viewport={'width':1366,'height':900});page=ctx.new_page();errors=[];page.on('pageerror',lambda e:errors.append(str(e)));page.on('dialog',lambda d:d.accept());page.goto(f'http://127.0.0.1:{port}/');expect(page.locator('#status')).to_contain_text('Offline cache ready',timeout=20000)
-  assert page.locator('#tree .lesson').count()==12
+  assert page.locator('#tree .lesson').count()==24
+  assert page.locator('#tree details').count()==2
   # Representative resources follow the actual Unit 4 JSON heading and verse format.
   num='Numbers 9, 11–14, 16–17, 20–25 (King James Version)\n\nNumbers 12\n\n12:1 And Miriam and Aaron spake against Moses because of the Ethiopian woman whom he had married: for he had married an Ethiopian woman.'
   ex='Exodus 31–34, 40 (King James Version)\n\nExodus 40\n\n40:34 Then a cloud covered the tent of the congregation, and the glory of the Lord filled the tabernacle.\n\n40:35 And Moses was not able to enter into the tent of the congregation, because the cloud abode thereon, and the glory of the Lord filled the tabernacle.'
