@@ -28,6 +28,15 @@ $('mode').onclick=()=>{window.AcademicBible?.close();reference=!reference;docume
 $('backup').onclick=()=>{const a=el('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));a.download='academic-fieldbook-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)};
 function validate(d){if(d?.version!==1||!Array.isArray(d.courses)||!Array.isArray(d.lessons)||!Array.isArray(d.resources))throw Error('Unrecognized backup');for(const [rows,keys] of [[d.courses,['id','name']],[d.lessons,['id','courseId','name']],[d.resources,['id','lessonId','title','type','source','content']]]){if(rows.some(r=>!r||keys.some(k=>typeof r[k]!=='string'))||new Set(rows.map(r=>r.id)).size!==rows.length)throw Error('Invalid backup records')}if(d.lessons.some(l=>!d.courses.some(c=>c.id===l.courseId))||d.resources.some(r=>!d.lessons.some(l=>l.id===r.lessonId)))throw Error('Broken resource hierarchy');return d}
 $('restore').onclick=()=>$('restoreFile').click();$('restoreFile').onchange=async()=>{const f=$('restoreFile').files[0];if(!f)return;try{const d=validate(JSON.parse(await f.text()));if(confirm('Replace this device’s library with the backup? Export the current library first if needed.')){await save(UnitLibrary.migrate(d,uid));course=data.courses[0]?.id;lesson=data.lessons.find(l=>l.courseId===course)?.id;renderTree();showLesson();note('Backup restored.')}}catch(e){note('Restore failed: '+e.message)}finally{$('restoreFile').value=''}};
+$('importCourse').onclick=()=>{if(!reference&&data)$('courseFile').click()};
+$('courseFile').onchange=async()=>{const input=$('courseFile'),f=input.files[0];if(!f)return;try{
+ if(reference||!data)throw Error('Switch to editing mode first.');
+ const config=JSON.parse(await f.text()),prepared=UnitLibrary.prepareCourse(data,config,uid);
+ if(!confirm('Configure '+prepared.courseName+'?\n'+prepared.added+' missing units will be created. Existing coursework will not be replaced.'))return;
+ await save(prepared.state);course=prepared.courseId;lesson=data.lessons.find(l=>l.courseId===course)?.id||null;active=null;renderTree();showLesson();
+ note('Course configured: '+prepared.courseName+'. '+prepared.added+' new units added.');
+ }catch(e){note('Course import failed: '+e.message)}finally{input.value=''}
+};
 $('importUnit').onclick=()=>{if(!reference&&data)$('unitFile').click()};
 $('unitFile').onchange=async()=>{const input=$('unitFile'),f=input.files[0];if(!f)return;try{
  if(reference||!data)throw Error('Switch to editing mode first.');
