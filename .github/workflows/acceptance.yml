@@ -1,16 +1,16 @@
 name: Fieldbook acceptance
 on:
   push:
-    branches: [v0.4-biblical-language]
+    branches: [v0.4.2-course-library]
   workflow_dispatch:
 permissions:
-  contents: write
+  contents: read
 concurrency:
-  group: fieldbook-v04-acceptance
+  group: fieldbook-v042-acceptance
   cancel-in-progress: true
 jobs:
   browser:
-    if: github.ref == 'refs/heads/v0.4-biblical-language'
+    if: github.ref == 'refs/heads/v0.4.2-course-library'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -61,19 +61,12 @@ jobs:
         run: |
           export CHROMIUM_EXECUTABLE=$(which google-chrome)
           /tmp/pw/bin/python tests/touch.py
-      - name: Actual v0.3 to v0.4 upgrade
+      - name: Actual v0.4.1 to v0.4.2 upgrade and course configuration
         run: |
           export CHROMIUM_EXECUTABLE=$(which google-chrome)
           /tmp/pw/bin/python tests/upgrade.py
-      - name: Save verified hash table on development branch
+      - name: Confirm committed reference table unchanged
         run: |
-          set -euo pipefail
-          test "$GITHUB_REF" = refs/heads/v0.4-biblical-language
-          git add -- reference-integrity.js
-          if ! git diff --cached --quiet; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git commit -m "Save verified SHA-256 table after passing core and Chrome acceptance tests"
-            git push origin HEAD:refs/heads/v0.4-biblical-language
-          fi
+          git ls-files --error-unmatch reference-integrity.js
+          git diff --exit-code -- reference-integrity.js bible-data
           echo "Tested development commit: $(git rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
