@@ -10,16 +10,14 @@ const defaults=[
  {name:'New Testament Survey',institution:'Christian Leaders Institute',code:'BIB 112',credits:3,edition:'2026',unitCount:12,seed:'nt'}
 ];
 const codeKey=s=>key(s).replace(/\s/g,'');
+const courseKey=s=>key(s).replace(/^([a-z]+)\s*(\d+)(?:\s*[-—–:]\s*|\s+)(?=\S)/,'$1 $2 ');
 function aliases(c){
- const result=[key(c.name)],cfg=c.configuration||defaults.find(d=>key(d.name)===key(c.name)||key(d.code+' '+d.name)===key(c.name).replace(/\s*[-—–:]\s*/g,' '));
- if(cfg?.code){
-  result.push(key(cfg.name||c.name));
-  for(const sep of [' ',' - ',' — ',' – ',': '])result.push(key(cfg.code+sep+(cfg.name||c.name)));
- }
+ const result=[courseKey(c.name)],cfg=c.configuration||defaults.find(d=>courseKey(d.name)===courseKey(c.name)||courseKey(d.code+' '+d.name)===courseKey(c.name));
+ if(typeof cfg?.code==='string'&&typeof cfg?.name==='string')result.push(courseKey(cfg.name),courseKey(cfg.code+' '+cfg.name));
  return result;
 }
-function matches(c,name){return aliases(c).includes(key(name))}
-function findCourse(courses,name){const exact=courses.filter(c=>key(c.name)===key(name));if(exact.length===1)return exact[0];if(exact.length>1)throw Error('Multiple courses have this name; resolve the duplicate before importing.');const found=courses.filter(c=>matches(c,name));if(found.length>1)throw Error('Ambiguous course name; no changes made.');return found[0]}
+function matches(c,name){return aliases(c).includes(courseKey(name))}
+function findCourse(courses,name){const found=courses.filter(c=>matches(c,name));if(found.length>1)throw Error('Multiple courses match this name; resolve the duplicate before importing.');return found[0]}
 function newId(rows,preferred,id){if(preferred&&!rows.some(r=>r.id===preferred))return preferred;for(let n=0;n<100;n++){const candidate=id();if(typeof candidate==='string'&&candidate&&!rows.some(r=>r.id===candidate))return candidate}throw Error('Unable to allocate unique ID')}
 function validateConfiguration(p){
  if(!p||p.format!=='academic-fieldbook-course'||p.version!==1||!p.course||typeof p.course!=='object'||Array.isArray(p.course))throw Error('Invalid course configuration. Choose a version-1 Academic Fieldbook course file.');
@@ -33,19 +31,20 @@ function validateConfiguration(p){
 }
 function addStructure(d,cfg,id,{seed,strict=true}={}){
  let courses=d.courses.slice(),lessons=d.lessons.slice();
- const byCode=courses.filter(c=>c.configuration?.code&&key(c.configuration.institution)===key(cfg.institution)&&codeKey(c.configuration.code)===codeKey(cfg.code));
- const byName=courses.filter(c=>aliases(c).some(a=>a===key(cfg.name))||aliases({...cfg,configuration:cfg}).includes(key(c.name)));
+ const byCode=courses.filter(c=>typeof c.configuration?.code==='string'&&typeof c.configuration?.institution==='string'&&key(c.configuration.institution)===key(cfg.institution)&&codeKey(c.configuration.code)===codeKey(cfg.code));
+ const byName=courses.filter(c=>matches(c,cfg.name)||aliases({...cfg,configuration:cfg}).includes(courseKey(c.name)));
  const found=[...new Set([...byCode,...byName])];
  if(found.length>1){if(strict)throw Error('Multiple courses match this configuration; no changes made.');return {state:d,added:0,created:false,courseId:null}}
  let c=found[0],created=!c;
  const {seed:ignored,...metadata}=cfg;
  if(c?.configuration){
-  const prev=c.configuration;
+  let prev;try{prev=validateConfiguration({format:'academic-fieldbook-course',version:1,course:c.configuration})}catch(e){if(strict)throw e;return {state:d,added:0,created:false,courseId:null}}
   if(['name','institution','code'].some(k=>key(prev[k])!==key(metadata[k]))||prev.credits!==metadata.credits||(prev.edition!==undefined&&metadata.edition!==undefined&&prev.edition!==metadata.edition)||(strict&&prev.unitCount!==metadata.unitCount)){
    if(strict)throw Error('Configuration conflicts with existing course metadata; no changes made.');
-   // The existing course and its metadata are authoritative.
-   metadata.unitCount=Math.max(metadata.unitCount,prev.unitCount);
+   // Conflicting identities are never merged or changed automatically.
+   return {state:d,added:0,created:false,courseId:null};
   }
+  metadata.unitCount=Math.max(metadata.unitCount,prev.unitCount);
  }
  if(!c){c={id:newId(courses,seed,id),name:cfg.name,configuration:metadata};courses.push(c)}
  else if(!c.configuration){const next={...c,configuration:metadata};courses=courses.map(x=>x===c?next:x);c=next}
@@ -59,7 +58,7 @@ function migrate(d,id){
  for(const cfg of defaults)state=addStructure(state,cfg,id,{seed:cfg.seed,strict:false}).state;
  // Imported configurations are persisted in the existing course record and restored from backups.
  for(const c of state.courses){if(c.configuration&&!defaults.some(cfg=>matches(c,cfg.name))){
-  const cfg=validateConfiguration({format:'academic-fieldbook-course',version:1,course:c.configuration});
+  let cfg;try{cfg=validateConfiguration({format:'academic-fieldbook-course',version:1,course:c.configuration})}catch{continue}
   state=addStructure(state,cfg,id,{strict:false}).state;
  }}
  const number=l=>{const m=/^unit (\d+)$/i.exec(l.name);return m?Number(m[1]):Infinity};
